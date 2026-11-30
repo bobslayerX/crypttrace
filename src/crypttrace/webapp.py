@@ -81,6 +81,22 @@ def create_app() -> Flask:
         from crypttrace import case
         return jsonify([Path(c["path"]).stem for c in case.all_cases()])
 
+    @app.post("/api/cases")
+    def api_create_case():
+        from crypttrace import case
+        data = request.get_json()
+        if not isinstance(data, dict):
+            return jsonify(error="Expected a case name, network and addresses."), 400
+        name, chain, wallets = (data.get(key) for key in ("name", "chain", "addresses"))
+        if not (isinstance(name, str) and isinstance(chain, str) and isinstance(wallets, list)
+                and all(isinstance(wallet, str) for wallet in wallets)):
+            return jsonify(error="Expected a case name, network and a list of addresses."), 400
+        try:
+            path = case.new_from_wallets(name.strip(), chain, wallets)
+        except _KNOWN_ERRORS as e:
+            return jsonify(error=str(e)), 400
+        return jsonify(name=path.stem), 201
+
     @app.route("/api/cases/<name>/common-recipients")
     def api_common_recipients(name):
         from crypttrace import case

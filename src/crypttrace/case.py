@@ -47,15 +47,24 @@ def _now() -> int:
     return int(time.time())
 
 
-def new(name: str, note: str = "") -> Path:
+def new(name: str, note: str = "", *, entries: Optional[List[dict]] = None) -> Path:
     p = path_for(name)
-    if p.exists():
-        raise CaseError(f"case already exists: {p}")
     case = {"crypttrace_case": FORMAT, "name": p.stem, "created": _now(), "updated": _now(),
-            "addresses": [], "notes": []}
+            "addresses": entries or [], "notes": []}
     if note:
         case["notes"].append({"at": _now(), "text": note})
-    save(case, p)
+    data = json.dumps(case, indent=2, ensure_ascii=False)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        stream = p.open("x", encoding="utf-8")
+    except FileExistsError:
+        raise CaseError(f"case already exists: {p.name}")
+    try:
+        with stream:
+            stream.write(data)
+    except OSError:
+        p.unlink(missing_ok=True)
+        raise
     return p
 
 
@@ -96,23 +105,45 @@ def all_cases() -> List[dict]:
     return out
 
 
-def add(name: str, address: str, chain: str, role: str = "other", note: str = "") -> dict:
+def _address_entry(address: str, chain: str, role: str, note: str) -> dict:
     chains.check(chain)
     if role not in ROLES:
         raise CaseError(f"role must be one of: {', '.join(ROLES)}")
     ok, why = addresses.validate(address, chain)
     if not ok:
         raise CaseError(f"not a valid {chain} address: {why}")
-    case = load(name)
     key = chains.norm_addr(address, chain)
+    return {"address": key, "chain": chain, "role": role, "note": note, "added": _now(), "snapshot": None}
+
+
+def new_from_wallets(name: str, chain: str, wallets: List[str]) -> Path:
+    """Create one named library case after validating all pasted wallets."""
+    if (not re.fullmatch(r"[\w-][\w.-]{0,63}", name) or name.endswith(".")
+            or name.lower().endswith(".json") or Path(name + ".json").is_reserved()):
+        raise CaseError("Use a case name of up to 64 letters, digits, dots, underscores or hyphens, without a file extension or path.")
+    chains.check(chain)
+    entries = {}
+    for i, wallet in enumerate(wallets, 1):
+        try:
+            entry = _address_entry(wallet.strip(), chain, "other", "")
+        except CaseError as e:
+            raise CaseError(f"Address {i}: {e}") from e
+        entries[entry["address"]] = entry
+    if len(entries) < 2:
+        raise CaseError("Enter at least two distinct wallet addresses.")
+    return new(str(CASES_DIR / (name + ".json")), entries=list(entries.values()))
+
+
+def add(name: str, address: str, chain: str, role: str = "other", note: str = "") -> dict:
+    entry = _address_entry(address, chain, role, note)
+    case = load(name)
     for a in case["addresses"]:
-        if a["chain"] == chain and a["address"] == key:
+        if a["chain"] == chain and a["address"] == entry["address"]:
             a["role"] = role                # adding it again updates it
             if note:
                 a["note"] = note
             save(case)
             return a
-    entry = {"address": key, "chain": chain, "role": role, "note": note, "added": _now(), "snapshot": None}
     case["addresses"].append(entry)
     save(case)
     return entry
