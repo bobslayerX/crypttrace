@@ -113,6 +113,14 @@ def _call(chain: str, params: Dict[str, str], cache_age: int = 3600, _tries: int
     return data
 
 
+def proxy(action: str, **params):
+    """Read an Ethereum JSON-RPC result through Etherscan."""
+    data = _call("eth", {"module": "proxy", "action": action, **params}, cache_age=15)
+    if "error" in data or "result" not in data:
+        raise EtherscanError("Etherscan could not read the transaction or block.")
+    return data["result"]
+
+
 def get_balance(address: str, chain: str = "eth") -> float:
     data = _call(chain, {"module": "account", "action": "balance",
                          "address": address, "tag": "latest"})

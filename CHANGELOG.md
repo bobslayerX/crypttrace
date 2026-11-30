@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.38.0
+
+### Added
+- Look up a transaction hash with `crypttrace tx` or the **Transaction lookup**
+  tab. See native ETH and registered ERC-20 transfers on Ethereum and
+  solidified USDT transfers on Tron, with exact amounts and explorer links.
+  Open the flow graph from a recipient to follow the same asset after the
+  transaction timestamp.
+
 ## 0.37.0
 
 ### Added
