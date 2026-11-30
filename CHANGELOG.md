@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.37.0
+
+### Added
+- Create a case from the **Common recipients** tab in the local web app. Choose
+  a network, name the case and paste two or more wallet addresses. The app
+  validates the list before saving, counts duplicate wallets once and
+  immediately searches for shared recipients. Reopen the saved case in the
+  browser or with `crypttrace case show NAME`.
+
 ## 0.36.0
 
 ### Added
