@@ -215,6 +215,25 @@ def evidence(
 
 
 @app.command()
+def tx(txid: str = typer.Argument(..., help="Transaction hash"),
+       chain: str = typer.Option("eth", "--chain", "-c", help="eth or tron")):
+    """Look up ETH and listed ERC-20 transfers on Ethereum, or USDT on Tron."""
+    from crypttrace import transaction
+    try:
+        result = transaction.lookup(txid, chain)
+    except (ValueError, chains_mod.ChainError) as e:
+        console.print(str(e), style="red", markup=False)
+        raise typer.Exit(1)
+    timestamp = result["timestamp"]
+    when = f" · {render._ts(str(timestamp))} UTC" if timestamp else ""
+    console.print(f"{result['status']}{when}\n{result['url']}", markup=False)
+    if result["status"] == "confirmed" and not result["transfers"]:
+        console.print("No supported transfers in this transaction.")
+    for row in result["transfers"]:
+        console.print(f"{row['amount']} {row['symbol']}  {row['from']} → {row['to']}", markup=False)
+
+
+@app.command()
 def trace(
     address: str = typer.Argument(..., help="Starting address (0x…)"),
     chain: str = CHAIN_OPT,

@@ -160,6 +160,14 @@ def create_app() -> Flask:
             "deposits": chains.exchange_deposits(addr, chain)[:5],
         })
 
+    @app.route("/api/transaction")
+    def api_transaction():
+        from crypttrace import transaction
+        try:
+            return jsonify(transaction.lookup(request.args.get("hash", ""), request.args.get("chain", "eth")))
+        except _KNOWN_ERRORS as e:
+            return jsonify(error=str(e)), 400
+
     @app.route("/api/trace")
     def api_trace():
         addr = request.args.get("address", "")
@@ -175,7 +183,13 @@ def create_app() -> Flask:
             return jsonify({"error": bad}), 400
         try:
             asset = assets.resolve_asset(asset_arg, chain)
-            graph = trace_mod.build_graph(addr, chain, depth, branching, asset, direction)
+            after = int(request.args.get("after", 0))
+            if not 0 <= after <= 253402300799:
+                raise ValueError("Invalid trace start time.")
+            if after:
+                graph = trace_mod.build_graph(addr, chain, depth, branching, asset, direction, after=after)
+            else:
+                graph = trace_mod.build_graph(addr, chain, depth, branching, asset, direction)
         except _KNOWN_ERRORS as e:
             return jsonify({"error": str(e)}), 400
         fmt = request.args.get("format", "")

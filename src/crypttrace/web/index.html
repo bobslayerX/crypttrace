@@ -258,6 +258,7 @@
     <button class="tab" data-view="poison">Poisoning</button>
     <button class="tab" data-view="check">Was I drained?</button>
     <button class="tab" data-view="common">Common recipients</button>
+    <button class="tab" data-view="transaction">Transaction lookup</button>
   </div>
   <div class="stage">
     <div class="loader" id="loader"></div>
@@ -269,6 +270,14 @@
     <div class="view" id="v-victims"></div>
     <div class="view" id="v-poison"></div>
     <div class="view" id="v-check"></div>
+    <div class="view" id="v-transaction">
+      <form id="transaction-form">
+        <label>Network <select id="transaction-chain"><option value="eth">Ethereum</option><option value="tron">Tron (USDT)</option></select></label>
+        <label>Transaction hash <input id="transaction-hash" required spellcheck="false" maxlength="66"></label>
+        <button>Look up transaction</button>
+      </form>
+      <div id="transaction-results" aria-live="polite"></div>
+    </div>
     <div class="view" id="v-common">
       <form id="common-form">
         <label>Case <select id="common-case"><option value="">New case…</option></select></label>
@@ -504,12 +513,15 @@ async function inspect(addr){
   }catch(e){ $('#side').innerHTML=card('Error',`<div class="err">${esc(e.message)}</div>`); }
 }
 
-async function run(){
+let traceAfter=0;
+async function run(after=0){
   const a=$('#addr').value.trim();
   if(!a){ setStatus('enter an address',true); return; }
   // the page's own address becomes a link to this investigation
   const link=new URLSearchParams({address:a,chain:chain(),asset:$('#asset').value,
                                    direction:$('#direction').value,depth:$('#depth').value});
+  traceAfter=after;
+  if(after) link.set('after',after);
   history.replaceState(null,'',`?${link}`);
   setStatus('tracing the chain…',false,true); loader(35);
   $('#hint').classList.add('hide');
@@ -517,14 +529,14 @@ async function run(){
   $('#v-timeline').innerHTML=''; $('#v-victims').innerHTML=''; $('#v-assess').innerHTML=''; $('#v-poison').innerHTML='';
   try{
     const dir=$('#direction').value;
-    const g=await api(`/api/trace?address=${q(a)}&chain=${chain()}&depth=${$('#depth').value}&asset=${q($('#asset').value)}&direction=${dir}`);
+    const g=await api(`/api/trace?${link}`);
     loader(80); renderGraph(g);
-    setStatus(`${g.nodes.length} addresses · ${g.edges.length} transfers`);
+    setStatus(`${g.nodes.length} addresses · ${g.edges.length} transfers${after?' · after '+fmtTs(after)+' UTC':''}`);
     // BTC/Tron/Solana/TON addresses are case-sensitive — never lowercase them
     inspect(NON_EVM[chain()] ? a : a.toLowerCase()); loader(100);
     if(!g.edges.length){                     // explain an empty graph instead of showing nothing
       const other=dir==='out'?'← where funds came from':'→ where funds went';
-      $('#hint').innerHTML=dir==='out'
+      $('#hint').innerHTML=after?'No matching transfers in the available history after this transaction.':dir==='out'
         ? `This address has no <b>outgoing</b> transfers — it only ever received funds.<br>
            Switch the direction to <b>${other}</b> to trace where its money came from.`
         : `This address has no <b>incoming</b> transfers on record.<br>
@@ -553,7 +565,7 @@ async function syncAssets(){
     sel.title=sel.disabled?'No tokens on this chain':'Asset to trace';
   }catch{ /* keep whatever is there if the backend is unreachable */ }
 }
-$('#chain').addEventListener('change',syncAssets); syncAssets();
+$('#chain').addEventListener('change',syncAssets);
 
 // ---------- views: flow graph / timeline / victims ----------
 let currentView='graph', loaded={};
@@ -571,6 +583,7 @@ function showView(v){
   $('#v-poison').classList.toggle('on',v==='poison');
   $('#v-check').classList.toggle('on',v==='check');
   $('#v-common').classList.toggle('on',v==='common');
+  $('#v-transaction').classList.toggle('on',v==='transaction');
   if(v==='common') loadCaseNames();
   const a=$('#addr').value.trim();
   if(a && !loaded[v+a]) {
@@ -583,6 +596,29 @@ function showView(v){
   }
 }
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>showView(t.dataset.view));
+
+$('#transaction-form').onsubmit=async event=>{
+  event.preventDefault();
+  const form=event.currentTarget, result=$('#transaction-results');
+  for(const control of form.elements) control.disabled=true;
+  result.textContent='Reading transaction…';
+  try{
+    const network=$('#transaction-chain').value, hash=$('#transaction-hash').value;
+    const tx=await api(`/api/transaction?chain=${q(network)}&hash=${q(hash)}`);
+    const status=tx.status==='unavailable'?'Transaction unavailable or not yet confirmed':tx.status;
+    const rows=tx.transfers.map(row=>{
+      const link=new URLSearchParams({address:row.to,chain:network,asset:row.asset,
+                                      direction:'out',after:tx.timestamp});
+      return `<section class="card"><h3>${esc(row.amount)} ${esc(row.symbol)}</h3>
+        <p>From ${esc(row.from)}<br>To ${esc(row.to)}</p>
+        <a href="/?${esc(link)}">Trace from recipient</a></section>`;
+    }).join('');
+    result.innerHTML=`<p>${esc(status)}${tx.timestamp?' · '+fmtTs(tx.timestamp)+' UTC':''}
+      · <a href="${safeUrl(tx.url)}" target="_blank" rel="noopener">Open in explorer</a></p>`
+      +(rows || (tx.status==='confirmed'?'<p>No supported transfers in this transaction.</p>':''));
+  }catch(e){ result.textContent=e.message; }
+  finally{ for(const control of form.elements) control.disabled=false; }
+};
 
 $('#common-chain').innerHTML=$('#chain').innerHTML;
 async function loadCaseNames(){
@@ -873,7 +909,7 @@ async function downloadGraph(fmt){
   if(!a){ setStatus('enter an address',true); return; }
   b.disabled=true; setStatus(`building the ${fmt} file…`,false,true);
   try{
-    const r=await fetch(`/api/trace?address=${q(a)}&chain=${chain()}&depth=${$('#depth').value}&asset=${q($('#asset').value)}&direction=${$('#direction').value}&format=${fmt}`);
+    const r=await fetch(`/api/trace?address=${q(a)}&chain=${chain()}&depth=${$('#depth').value}&asset=${q($('#asset').value)}&direction=${$('#direction').value}&format=${fmt}&after=${traceAfter}`);
     if(!r.ok){ const j=await r.json().catch(()=>({})); throw new Error(j.error||`HTTP ${r.status}`); }
     const name=((r.headers.get('Content-Disposition')||'').match(/filename="([^"]+)"/)||[])[1]||`graph.${fmt}`;
     const u=URL.createObjectURL(await r.blob()), l=document.createElement('a');
@@ -896,7 +932,7 @@ function downloadCsv(){
   l.click(); URL.revokeObjectURL(u);
 }
 
-$('#go').onclick=run;
+$('#go').onclick=()=>run();
 $('#fit').onclick=()=>network&&fitNice();
 $('#zin').onclick=()=>zoomBy(1.35);
 $('#zout').onclick=()=>zoomBy(1/1.35);
@@ -910,17 +946,19 @@ $('#zroot').onclick=()=>{
 $('#addr').addEventListener('keydown',e=>{ if(e.key==='Enter') run(); });
 
 // A link opens an investigation: /?address=…&chain=eth&direction=in&depth=4&asset=usdt&tab=check
-(function(){
+(async function(){
   const p=new URLSearchParams(location.search), a=p.get('address');
-  if(!a) return;
   const set=(id,v)=>{
     const el=$(id);
-    if(v!==null && [...el.options].some(o=>o.value===v)){ el.value=v; el.dispatchEvent(new Event('change')); }
+    if(v!==null && [...el.options].some(o=>o.value===v)) el.value=v;
   };
-  set('#chain',p.get('chain'));          // first: it decides which assets are offered
+  set('#chain',p.get('chain'));
+  await syncAssets();
+  if(!a) return;
   set('#asset',p.get('asset')); set('#direction',p.get('direction')); set('#depth',p.get('depth'));
   $('#addr').value=a;
-  run();
+  const after=Number(p.get('after'));
+  run(Number.isSafeInteger(after)&&after>0&&after<=253402300799?after:0);
   const v=p.get('tab');
   if(v && [...document.querySelectorAll('.tab')].some(t=>t.dataset.view===v)) showView(v);
 })();

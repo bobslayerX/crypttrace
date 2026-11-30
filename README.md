@@ -84,6 +84,15 @@ address (about a minute); with your own endpoint (a free Helius or QuickNode
 key) it reads up to **1,000**, in parallel. `CRYPTTRACE_SOLANA_MAX_TXS` sets
 the number either way.
 
+## Look up a transfer by transaction hash
+
+Run `crypttrace tx HASH --chain eth` or `crypttrace tx HASH --chain tron`.
+Ethereum lookup uses an Etherscan key and shows the transaction's native ETH
+value and transfer events for the ERC-20 contracts in the asset registry.
+Tron lookup shows USDT from solidified receipts. The **Transaction lookup** tab
+also opens a flow graph from a recipient for the same asset. The graph includes
+available transfers strictly after the transaction's UTC timestamp.
+
 ## Supported chains
 
 | Chain | `--chain` | Data source | Model |

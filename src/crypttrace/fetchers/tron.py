@@ -52,7 +52,7 @@ def hex_to_base58(h: str) -> str:
     return "1" * pad + s
 
 
-def _get(path: str, params: dict = None, timeout: int = 30):
+def _request(path: str, params: dict = None, timeout: int = 30, **options):
     """Cached, throttled GET. Set TRONGRID_API_KEY for a higher rate limit."""
     import os
     from crypttrace.fetchers import http
@@ -62,15 +62,28 @@ def _get(path: str, params: dict = None, timeout: int = 30):
         headers["TRON-PRO-API-KEY"] = key
     try:
         data = http.request_json(f"{BASE}{path}", params or {},
-                                 timeout=timeout, headers=headers or None)
+                                 timeout=timeout, headers=headers or None, **options)
     except http.RateLimited as e:
         raise TronError(str(e))
     except requests.RequestException as e:
         raise TronError(f"TronGrid request failed: {e}")
     except ValueError as e:
         raise TronError(f"bad response from TronGrid: {e}")
+    return data
+
+
+def _get(path: str, params: dict = None, timeout: int = 30):
+    data = _request(path, params, timeout)
     if isinstance(data, dict) and "__status__" in data:
         return {"data": []}
+    return data
+
+
+def transaction_info(txid: str) -> dict:
+    path = "/walletsolidity/gettransactioninfobyid"
+    data = _request(path, body={"value": txid}, cache_key=f"{BASE}{path}/{txid}", ttl=15)
+    if not isinstance(data, dict) or any(key in data for key in ("Error", "code", "__status__")):
+        raise TronError("TronGrid could not read the transaction receipt.")
     return data
 
 

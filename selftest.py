@@ -1724,6 +1724,53 @@ with patch.object(chains, "transfers", side_effect=sample_payments), patch.objec
             check(f"web case input rejected before saving: {bad}", rejected.status_code == 400
                   and not case35.path_for("invalid-case").exists())
 
+section("Transaction lookup and time-filtered tracing")
+from crypttrace import transaction
+from crypttrace.fetchers import etherscan
+from crypttrace.fetchers import tron as tron_tx
+
+tx_id = "a" * 64
+src, dst = "1" * 40, "2" * 40
+transfer_log = {
+    "address": assets.tokens_for("eth")["usdc"]["contract"],
+    "topics": ["0x" + transaction._TRANSFER, "0x" + src.zfill(64), "0x" + dst.zfill(64)],
+    "data": hex(1234567)[2:].zfill(64),
+}
+receipt = {"status": "0x1", "blockNumber": "0x10", "logs": [
+    transfer_log, dict(transfer_log, address="0x" + "3" * 40),
+]}
+with patch.object(etherscan, "proxy", side_effect=[
+        {"from": "0x" + src, "to": "0x" + dst, "value": "0x1"}, receipt, {"timestamp": "0x64"}]):
+    found = transaction.lookup(tx_id, "eth")
+    check("Ethereum keeps exact wei and ERC-20 amounts and ignores unregistered tokens",
+          [row["amount"] for row in found["transfers"]] == ["0.000000000000000001", "1.234567"]
+          and found["timestamp"] == 100)
+with patch.object(etherscan, "proxy", side_effect=[{}, None]):
+    check("Ethereum transactions without receipts show as pending",
+          transaction.lookup(tx_id, "eth")["status"] == "pending")
+tron_log = dict(transfer_log, address="a614f803b6fd780986a42c78ec9c7f77e6ded13c")
+with patch.object(tron_tx, "transaction_info", return_value={
+        "blockTimeStamp": 100000, "receipt": {"result": "SUCCESS"}, "log": [tron_log]}) as fetch:
+    found = transaction.lookup("0x" + tx_id, "tron")
+    check("Tron decodes registered USDT logs and normalizes the hash",
+          found["transfers"] == [{"from": tron_tx.hex_to_base58(src), "to": tron_tx.hex_to_base58(dst),
+                                  "amount": "1.234567", "symbol": "USDT", "asset": "usdt"}]
+          and fetch.call_args.args == (tx_id,))
+with patch.object(tron_tx, "transaction_info", return_value={
+        "blockTimeStamp": 100000, "receipt": {"result": "REVERT"}, "log": [tron_log]}):
+    failed = transaction.lookup(tx_id, "tron")
+    check("failed Tron transactions never report transfers",
+          failed["status"] == "failed" and not failed["transfers"])
+with patch.object(chains, "transfers", return_value=[
+        {"from": "0x" + src, "to": "0x" + dst, "timestamp": ts, "value": 1}
+        for ts in (99, 100, 101)]):
+    check("filtered flows only count transactions after the lookup timestamp",
+          chains.flows("0x" + src, "eth", 3, after=100) == [("0x" + dst, 1, 1)])
+if "client" in globals():
+    with patch.object(transaction, "lookup", return_value=found):
+        check("transaction lookup is exposed through the web API",
+              client.get("/api/transaction", query_string={"hash": tx_id, "chain": "tron"}).get_json() == found)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

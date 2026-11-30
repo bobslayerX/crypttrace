@@ -283,7 +283,7 @@ def _oldest(address: str, chain: str, limit: int, fresh: bool) -> List[Dict]:
 
 
 def flows(address: str, chain: str, top: int, direction: str = "out",
-          limit: int = 1000, asset: Optional[dict] = None):
+          limit: int = 1000, asset: Optional[dict] = None, after: int = 0):
     """Aggregated value per counterparty: [(other, total, tx_count)].
 
     direction='out' — where this address SENT funds (follow the money forward).
@@ -293,6 +293,8 @@ def flows(address: str, chain: str, top: int, direction: str = "out",
     near, far = ("from", "to") if direction == "out" else ("to", "from")
     agg: Dict[str, list] = {}
     for r in transfers(address, chain, limit, asset=asset):
+        if after and (r.get("timestamp") or 0) <= after:
+            continue
         if r.get(near) != me:
             continue
         other = r.get(far)

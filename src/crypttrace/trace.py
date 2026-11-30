@@ -124,7 +124,7 @@ def build_tree(address, chain, depth, branching, asset=None, direction="out"):
     return tree
 
 
-def build_graph(address, chain, depth, branching, asset=None, direction="out"):
+def build_graph(address, chain, depth, branching, asset=None, direction="out", after=0):
     """Return {nodes, edges, symbol} for graph visualization (web UI).
 
     direction 'out' follows where funds went; 'in' traces where they came from.
@@ -173,7 +173,7 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
         if not is_root and labels.type_of(addr) in ("exchange", "mixer", "sanctioned", "bridge", "dex"):
             nodes[key]["terminal"] = True
             return
-        outs = _outflows(addr, chain, branching, asset, direction)
+        outs = _c.flows(addr, chain, branching, direction, asset=asset, after=after)
         labels.enrich([to for to, _, _ in outs], chain)
         for to, val, cnt in outs:
             _node(to, hop + 1)
@@ -181,7 +181,7 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
             src, dst = (key, _norm(to)) if direction == "out" else (_norm(to), key)
             edge = {"from": src, "to": dst, "value": round(val, 4), "tx": cnt,
                     "usd": prices.usd(val, price)}
-            if direction == "out" and labels.type_of(to) == "exchange":
+            if not after and direction == "out" and labels.type_of(to) == "exchange":
                 from crypttrace import chains as _ch
                 memos = [m["memo"] for m in _ch.exchange_deposits(addr, chain, asset=asset, only_to=to)]
                 if memos:
