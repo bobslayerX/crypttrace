@@ -351,8 +351,10 @@ It reads up to 200 recent native and 200 recent token transfer rows per wallet, 
 provider limits. Each match shows the distinct senders, individual amounts and assets, UTC
 times, explorer links and any known recipient label. A shared exchange wallet can receive
 unrelated deposits. On UTXO networks, input shares are estimates and outputs can be change.
-In the web app, open **Common recipients**, choose a saved case and network, and click
-**Find common recipients**.
+In the web app, open **Common recipients** and select **New case…**. Choose a network,
+name the case and paste at least two wallet addresses, one per line. **Create case and
+find recipients** saves the case to the local case library and searches it immediately.
+You can reopen the case in the same tab or with `crypttrace case show NAME`.
 
 ### Watch & alerts — catching the cash-out
 

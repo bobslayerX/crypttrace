@@ -1708,6 +1708,21 @@ with patch.object(chains, "transfers", side_effect=sample_payments), patch.objec
         check("web exposes case selection, matching evidence and insufficient-address errors",
               "common-test" in client.get("/api/cases").get_json()
               and client.get(route).get_json() == result and client.get(route+"?chain=base").status_code == 400)
+        payload = {"name": "web-case", "chain": "eth", "addresses": [SUS35, EX35, SUS35]}
+        created = client.post("/api/cases", json=payload)
+        saved = case35.load("web-case")
+        check("a web-created case persists distinct wallets and works with the existing search",
+              created.status_code == 201 and created.get_json()["name"] == "web-case"
+              and [a["address"] for a in saved["addresses"]] == [SUS35, EX35]
+              and client.get("/api/cases/web-case/common-recipients").get_json() == result)
+        check("an existing case survives a duplicate create",
+              client.post("/api/cases", json=dict(payload, addresses=[shared, EX35])).status_code == 400
+              and case35.load("web-case") == saved)
+        for bad in ({"addresses": [SUS35, "invalid"]}, {"addresses": [SUS35, SUS35]},
+                    {"chain": "bad"}, {"name": "../outside"}, {"name": "outside.json"}):
+            rejected = client.post("/api/cases", json={**payload, "name": "invalid-case", **bad})
+            check(f"web case input rejected before saving: {bad}", rejected.status_code == 400
+                  and not case35.path_for("invalid-case").exists())
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
