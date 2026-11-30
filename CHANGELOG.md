@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.36.0
+
+### Added
+- Find direct recipients shared by two or more wallets in a case with
+  `crypttrace case common-recipients NAME --chain eth` or the **Common recipients**
+  tab in the local web app. Each match includes the sending wallets, amounts,
+  assets, UTC times, transaction links and any known recipient label.
+  The search compares up to 200 recent native and 200 recent token transfers
+  per wallet on the selected network and reports provider errors alongside results.
+
 ## 0.35.1
 
 ### Added
