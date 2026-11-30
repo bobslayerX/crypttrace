@@ -66,7 +66,8 @@
   /* Tabs live inside the graph column, never in the header stack — that way they
      cannot collide with the search row regardless of window size. */
   .main{flex:1 1 auto;display:flex;flex-direction:column;min-width:0;min-height:0}
-  .tabs{flex:0 0 auto;display:flex;gap:6px;margin-bottom:10px}
+  .tabs{flex:0 0 auto;display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+  #common-results{overflow-wrap:anywhere}
   .tab{font-size:13px;font-weight:600;padding:8px 15px;border-radius:12px;cursor:pointer;
     background:var(--glass-2);border:1px solid var(--stroke);color:var(--dim);
     backdrop-filter:blur(12px);transition:.25s cubic-bezier(.22,1,.36,1)}
@@ -253,6 +254,7 @@
     <button class="tab" data-view="victims">Who sent funds here</button>
     <button class="tab" data-view="poison">Poisoning</button>
     <button class="tab" data-view="check">Was I drained?</button>
+    <button class="tab" data-view="common">Common recipients</button>
   </div>
   <div class="stage">
     <div class="loader" id="loader"></div>
@@ -264,6 +266,15 @@
     <div class="view" id="v-victims"></div>
     <div class="view" id="v-poison"></div>
     <div class="view" id="v-check"></div>
+    <div class="view" id="v-common">
+      <form id="common-form">
+        <label>Case <select id="common-case" required></select></label>
+        <label>Network <select id="common-chain"></select></label>
+        <button>Find common recipients</button>
+      </form>
+      <div id="common-results" aria-live="polite"></div>
+      <p class="muted">Searches up to 200 recent native and 200 token transfers per wallet. Shared exchange addresses may receive unrelated deposits.</p>
+    </div>
     <div class="scaleview" id="scaleview" style="display:none">100%</div>
     <div class="zoomctl" id="zoomctl">
       <button id="zin"  title="Zoom in">+</button>
@@ -542,6 +553,7 @@ let currentView='graph', loaded={};
 
 function showView(v){
   currentView=v;
+  $('#hint').style.display=v==='graph'?'':'none';
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.view===v));
   $('#graph').style.display   = v==='graph'?'block':'none';
   $('#zoomctl').style.display = v==='graph'?'flex':'none';
@@ -551,6 +563,8 @@ function showView(v){
   $('#v-victims').classList.toggle('on',v==='victims');
   $('#v-poison').classList.toggle('on',v==='poison');
   $('#v-check').classList.toggle('on',v==='check');
+  $('#v-common').classList.toggle('on',v==='common');
+  if(v==='common') loadCaseNames();
   const a=$('#addr').value.trim();
   if(a && !loaded[v+a]) {
     loaded[v+a]=true;
@@ -562,6 +576,37 @@ function showView(v){
   }
 }
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>showView(t.dataset.view));
+
+$('#common-chain').innerHTML=$('#chain').innerHTML;
+async function loadCaseNames(){
+  const select=$('#common-case'), previous=select.value;
+  try{
+    const names=await api('/api/cases');
+    select.replaceChildren(...names.map(name=>new Option(name,name)));
+    if(names.includes(previous)) select.value=previous;
+    else $('#common-results').textContent=names.length?'':'Create a case with crypttrace case new and add two addresses on one network.';
+  }catch(e){ $('#common-results').textContent=e.message; }
+}
+const commonForm=$('#common-form'), commonResults=$('#common-results');
+commonForm.onchange=()=>{commonResults.textContent='';};
+commonForm.onsubmit=async event=>{
+  event.preventDefault();
+  const name=$('#common-case').value, network=$('#common-chain').value;
+  for(const control of commonForm.elements) control.disabled=true;
+  commonResults.textContent='Reading recent transfers…';
+  try{
+    const report=await api('/api/cases/'+q(name)+'/common-recipients?chain='+q(network));
+    const warnings=report.warnings.map(w=>'<p>'+esc(w)+'</p>').join('');
+    const groups=report.matches.map(m=>`<section class="card">
+      <h3>${esc(m.label || 'Recipient')} · ${esc(m.type)} · ${m.senders} senders</h3>
+      <p>${esc(m.address)}</p>${m.transfers.map(t=>`<p>${fmtTs(t.timestamp)} UTC · ${esc(t.from)}
+        · ${esc(t.value)} ${esc(t.symbol)} ${esc(t.contract || '')}
+        · <a href="${safeUrl(t.url)}" target="_blank" rel="noopener">${esc(t.hash)}</a></p>`).join('')}
+      </section>`).join('');
+    commonResults.innerHTML=warnings+(groups||'<p>No common recipients in the available transfers.</p>');
+  }catch(e){ commonResults.textContent=e.message; }
+  finally{ for(const control of commonForm.elements) control.disabled=false; }
+};
 
 const dstamp=t=>t?new Date(t*1000).toISOString().slice(0,16).replace('T',' '):'—';
 async function loadTimeline(a){

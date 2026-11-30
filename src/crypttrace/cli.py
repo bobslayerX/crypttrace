@@ -1138,6 +1138,24 @@ def case_show(name: str = CASE_ARG):
         console.print(f"  [dim]{render._ts(str(n['at']))}[/dim]  {n['text']}")
 
 
+@case_app.command("common-recipients")
+def case_common_recipients(name: str = CASE_ARG, chain: str = CHAIN_OPT):
+    """Find direct recipients shared by case wallets (latest 200 native and 200 token rows per wallet)."""
+    from crypttrace import case as case_mod
+    result = _case_call(case_mod.common_recipients, name, chain)
+    for warning in result["warnings"]:
+        console.print(warning, style="yellow", markup=False)
+    if not result["matches"]:
+        console.print("No common recipients in the available transfers.")
+    for match in result["matches"]:
+        console.print(f"{match['address']}  {match['label']} ({match['type']})"
+                      f"  ·  {match['senders']} senders", style="bold", markup=False)
+        for row in match["transfers"]:
+            when = render._ts(str(row["timestamp"])) + " UTC" if row["timestamp"] else "unknown time"
+            console.print(f"  {when}  {row['from']}  {row['value']} {row['symbol']} "
+                          f"{row.get('contract') or ''}\n    {row['url']}", markup=False, highlight=False)
+
+
 @case_app.command("refresh")
 def case_refresh(name: str = CASE_ARG):
     """Read every address again and say what changed since the last refresh."""

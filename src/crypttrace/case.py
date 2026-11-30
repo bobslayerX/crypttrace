@@ -17,9 +17,11 @@ import json
 import re
 import time
 from pathlib import Path
+from collections import defaultdict
 from typing import Callable, List, Optional
 
 from crypttrace import addresses, chains, config
+from crypttrace.labels import labels
 
 CASES_DIR = config.DATA_DIR / "cases"
 ROLES = ("victim", "suspect", "intermediary", "exchange", "mixer", "bridge", "other")
@@ -134,6 +136,49 @@ def note(name: str, text: str) -> dict:
     case["notes"].append(entry)
     save(case)
     return entry
+
+
+def common_recipients(name: str, chain: str, limit: int = 200) -> dict:
+    """Compare recent outgoing transfers from distinct case addresses on one chain."""
+    chains.check(chain)
+    sources = sorted({chains.norm_addr(a["address"], chain) for a in load(name)["addresses"]
+                      if a["chain"] == chain})
+    if len(sources) < 2:
+        raise CaseError(f"The case needs at least two addresses on {chain}.")
+
+    recipients = defaultdict(lambda: defaultdict(list))
+    warnings = []
+    if chains.is_utxo(chain):
+        warnings.append("UTXO amounts are proportional input shares. Multiple senders can "
+                        "belong to one transaction, and an output can be change.")
+    for source in sources:
+        for asset in ([None] if chains.is_utxo(chain) else [None, _ALL_TOKENS]):
+            try:
+                rows = chains.transfers(source, chain, limit, asset=asset)
+            except chains.ChainError as e:
+                warnings.append(f"{source} ({'tokens' if asset else 'native'}): {e}")
+                continue
+            for row in rows[:limit]:
+                recipient = chains.norm_addr(row.get("to") or "", chain)
+                if (chains.norm_addr(row.get("from") or "", chain) != source or not recipient
+                        or recipient == source or row["value"] <= 0 or not row.get("hash")):
+                    continue
+                recipients[recipient][source].append({
+                    **row, "from": source, "url": chains.tx_url(row["hash"], chain)})
+
+    matches = []
+    for recipient, senders in recipients.items():
+        if len(senders) < 2:
+            continue
+        transfers = sorted((row for rows in senders.values() for row in rows),
+                           key=lambda row: (row["timestamp"], row["from"], row["hash"]))
+        tag = labels.lookup(recipient) or {}
+        if tag.get("chain") and tag["chain"] != chain:
+            tag = {}
+        matches.append({"address": recipient, "senders": len(senders), "label": tag.get("name", ""),
+                        "type": tag.get("type", "unknown"), "transfers": transfers})
+    matches.sort(key=lambda match: (-match["senders"], match["address"]))
+    return {"matches": matches, "warnings": warnings}
 
 
 def snapshot(address: str, chain: str) -> dict:
