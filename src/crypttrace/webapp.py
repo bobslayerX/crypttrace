@@ -76,6 +76,23 @@ def create_app() -> Flask:
         resp.headers["Cache-Control"] = "no-store"
         return resp
 
+    @app.route("/api/cases")
+    def api_cases():
+        from crypttrace import case
+        return jsonify([Path(c["path"]).stem for c in case.all_cases()])
+
+    @app.route("/api/cases/<name>/common-recipients")
+    def api_common_recipients(name):
+        from crypttrace import case
+        # Only offer files in the local case library, never a client-supplied path.
+        paths = {Path(c["path"]).stem: c["path"] for c in case.all_cases()}
+        if name not in paths:
+            return jsonify(error="Unknown case."), 404
+        try:
+            return jsonify(case.common_recipients(paths[name], request.args.get("chain", "eth")))
+        except _KNOWN_ERRORS as e:
+            return jsonify(error=str(e)), 400
+
     @app.route("/api/assets")
     def api_assets():
         """Which assets can be traced on a given chain (drives the UI dropdown)."""

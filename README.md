@@ -339,11 +339,20 @@ crypttrace case add ronin 0x098b…2f96 --chain eth --role suspect --note "explo
 crypttrace case note ronin "asked Binance for KYC on the first-gas withdrawal"
 crypttrace case refresh ronin        # what moved since the last refresh
 crypttrace case show ronin           # addresses, current labels, last snapshot, the log
+crypttrace case common-recipients ronin --chain eth
 ```
 
 A case is one JSON file in `~/.crypttrace/cases/`. Every `case` command also
 takes a path to a `.json` file, so handing a case to a colleague is sending the
 file.
+
+**Common recipients** compares all case addresses on the selected network, regardless of role.
+It reads up to 200 recent native and 200 recent token transfer rows per wallet, subject to
+provider limits. Each match shows the distinct senders, individual amounts and assets, UTC
+times, explorer links and any known recipient label. A shared exchange wallet can receive
+unrelated deposits. On UTXO networks, input shares are estimates and outputs can be change.
+In the web app, open **Common recipients**, choose a saved case and network, and click
+**Find common recipients**.
 
 ### Watch & alerts — catching the cash-out
 

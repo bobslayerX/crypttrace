@@ -1670,6 +1670,45 @@ try:
 finally:
     pdf36.available = real_avail36
 
+section("Common recipients across case wallets")
+from unittest.mock import patch
+from typer.testing import CliRunner
+
+case35.new("common-test")
+for wallet in (SUS35, EX35):
+    case35.add("common-test", wallet, "eth", "victim")
+case35.add("common-test", SUS35, "base", "victim")
+shared = "0x" + "ab" * 20
+
+def sample_payments(address, chain, limit, asset=None):
+    assert chain == "eth"
+    row = {"from": address, "to": shared, "timestamp": 100, "value": 2,
+           "hash": address[-4:], "symbol": "ETH"}
+    if address == SUS35 and asset:
+        raise chains.ChainError("token history unavailable")
+    if address == EX35:
+        if asset:
+            return [dict(row, to=shared.upper(), symbol="USDT", contract="test-token")]
+        return [dict(row, value=0), dict(row, to=address), dict(row, **{"from": shared})]
+    return [row, dict(row, to="one-wallet-only"), dict(row, to="one-wallet-only")]
+
+with patch.object(chains, "transfers", side_effect=sample_payments), patch.object(
+        labels, "lookup", return_value={"type": "exchange", "name": "Test Exchange"}):
+    result = case35.common_recipients("common-test", "eth")
+    match, = result["matches"]
+    check("two distinct senders, direct positive transfers, native and token evidence",
+          match["address"] == shared and match["senders"] == 2 and match["type"] == "exchange"
+          and {r["symbol"] for r in match["transfers"]} == {"ETH", "USDT"}
+          and len(match["transfers"]) == 2 and len(result["warnings"]) == 1)
+    invocation = CliRunner().invoke(crypttrace.cli.app, ["case", "common-recipients", "common-test"])
+    check("CLI prints the exchange and transaction links", invocation.exit_code == 0
+          and "Test Exchange" in invocation.output and "etherscan.io/tx/" in invocation.output)
+    if 'client' in globals():
+        route = "/api/cases/common-test/common-recipients"
+        check("web exposes case selection, matching evidence and insufficient-address errors",
+              "common-test" in client.get("/api/cases").get_json()
+              and client.get(route).get_json() == result and client.get(route+"?chain=base").status_code == 400)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
