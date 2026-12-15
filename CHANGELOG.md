@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.39.0
+
+### Added
+- Keep API keys in a `.env` file. Copy `.env.example` to `.env` and fill in
+  `TRONSCAN_API_KEY`, `ETHERSCAN_API_KEY` or any other key. crypttrace reads
+  `.env` from the current folder and from `~/.crypttrace/.env`. A variable
+  already set in your shell wins. Set `CRYPTTRACE_DOTENV=0` to skip `.env` files.
+
 ## 0.38.0
 
 ### Added

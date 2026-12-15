@@ -17,9 +17,50 @@ def env(name: str, default: str = "") -> str:
             value = None
     return (value or default).strip()
 
+
+def parse_dotenv(text: str) -> dict:
+    """KEY=value pairs from a .env file: comments, blank lines, `export ` and quotes allowed."""
+    values = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        name, value = line.split("=", 1)
+        name = name.strip()
+        if name.startswith("export "):
+            name = name[len("export "):].strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        elif " #" in value:
+            value = value.split(" #", 1)[0].rstrip()
+        if name:
+            values[name] = value
+    return values
+
+
+def load_dotenv(*paths: Path) -> None:
+    """Put keys from .env files into the environment. A variable already set wins,
+    and so does an earlier file; empty values are skipped. CRYPTTRACE_DOTENV=0 turns it off."""
+    if os.environ.get("CRYPTTRACE_DOTENV", "").strip() == "0":
+        return
+    for path in paths:
+        try:
+            text = Path(path).read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError):
+            continue
+        for name, value in parse_dotenv(text).items():
+            if value and not os.environ.get(name):
+                os.environ[name] = value
+
+
 # Data dir for cache + labels (created on first run)
 DATA_DIR = Path(os.environ.get("CRYPTTRACE_HOME", Path.home() / ".crypttrace"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+# API keys may live in a .env file: in the current folder, or in the data dir
+# (~/.crypttrace/.env) to apply wherever crypttrace runs. See .env.example.
+load_dotenv(Path.cwd() / ".env", DATA_DIR / ".env")
 
 CACHE_DB = DATA_DIR / "cache.sqlite"
 

@@ -13,6 +13,7 @@ import os
 from datetime import datetime, timezone
 
 os.environ.setdefault("CRYPTTRACE_HOME", tempfile.mkdtemp(prefix="crypttrace-selftest-"))
+os.environ["CRYPTTRACE_DOTENV"] = "0"   # never read your real keys from a .env
 
 FAILED = []
 PASSED = []
@@ -1770,6 +1771,38 @@ if "client" in globals():
     with patch.object(transaction, "lookup", return_value=found):
         check("transaction lookup is exposed through the web API",
               client.get("/api/transaction", query_string={"hash": tx_id, "chain": "tron"}).get_json() == found)
+
+section("API keys from a .env file")
+from crypttrace import config as dotenv_cfg
+parsed = dotenv_cfg.parse_dotenv(
+    "# comment\n\nTRONSCAN_API_KEY=abc123\nexport ETHERSCAN_API_KEY = \"quoted key\"\n"
+    "TONAPI_KEY='single'\nTRONGRID_API_KEY=x # note\nEMPTY=\nnot a pair\n")
+check(".env lines become key/value pairs",
+      parsed == {"TRONSCAN_API_KEY": "abc123", "ETHERSCAN_API_KEY": "quoted key",
+                 "TONAPI_KEY": "single", "TRONGRID_API_KEY": "x", "EMPTY": ""}, str(parsed))
+env_dir = tempfile.mkdtemp(prefix="crypttrace-dotenv-")
+first, second = os.path.join(env_dir, "a.env"), os.path.join(env_dir, "b.env")
+with open(first, "w", encoding="utf-8") as fh:
+    fh.write("CT_SELFTEST_TRONSCAN=from-file\nCT_SELFTEST_SHELL=from-file\nCT_SELFTEST_EMPTY=\n")
+with open(second, "w", encoding="utf-8") as fh:
+    fh.write("CT_SELFTEST_TRONSCAN=second-file\nCT_SELFTEST_SECOND=second-file\n")
+os.environ["CT_SELFTEST_SHELL"] = "from-shell"
+del os.environ["CRYPTTRACE_DOTENV"]
+try:
+    dotenv_cfg.load_dotenv(first, second, os.path.join(env_dir, "missing.env"))
+    check("a .env key reaches the environment; shell and earlier files win",
+          os.environ.get("CT_SELFTEST_TRONSCAN") == "from-file"
+          and os.environ.get("CT_SELFTEST_SHELL") == "from-shell"
+          and os.environ.get("CT_SELFTEST_SECOND") == "second-file"
+          and "CT_SELFTEST_EMPTY" not in os.environ)
+    os.environ["CRYPTTRACE_DOTENV"] = "0"
+    os.environ.pop("CT_SELFTEST_SECOND")
+    dotenv_cfg.load_dotenv(second)
+    check("CRYPTTRACE_DOTENV=0 turns .env loading off", "CT_SELFTEST_SECOND" not in os.environ)
+finally:
+    os.environ["CRYPTTRACE_DOTENV"] = "0"
+    for k in ("CT_SELFTEST_TRONSCAN", "CT_SELFTEST_SHELL", "CT_SELFTEST_SECOND"):
+        os.environ.pop(k, None)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

@@ -77,6 +77,18 @@ export TRONSCAN_API_KEY=xxxx           # optional: Tron exchange and scam tags f
 
 (In PowerShell: `$env:TRONGRID_API_KEY = "xxxx"` and so on.)
 
+**Keys in a `.env` file.** Instead of exporting each key, copy
+[`.env.example`](.env.example) to `.env` and fill in the keys you have:
+
+```bash
+cp .env.example .env    # then edit: TRONSCAN_API_KEY=xxxx, ETHERSCAN_API_KEY=xxxx, …
+```
+
+crypttrace reads `.env` from the folder you run it in, and from
+`~/.crypttrace/.env` so the keys apply wherever you run it. A variable already
+set in your shell wins over the file. `.env` is in `.gitignore`; never commit it.
+Set `CRYPTTRACE_DOTENV=0` to skip `.env` files.
+
 **Solana history depth.** Solana has no "transfers of an address" call: every
 transaction is a separate request, and the public endpoint sustains about one
 a second. So on it crypttrace reads the latest **50** transactions of each
